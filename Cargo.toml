@@ -12,7 +12,7 @@ static-cxx-runtime = ["wreq/static-cxx-runtime"]
 [dependencies]
 bytes = "1"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
-wreq = { git = "https://github.com/codeandsolder/wreq-exp.git", rev = "581a99d7097b5c8483e3a67dc511b12ca8fed351", default-features = false, features = ["tokio-rt", "webpki-roots", "native-roots", "system-proxy"] }
+wreq = { git = "https://github.com/codeandsolder/wreq-exp.git", rev = "4848675b1c02e838ca40b6a4d5fbd07990805587", default-features = false, features = ["tokio-rt", "webpki-roots", "native-roots", "system-proxy"] }
 tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
 tracing = "0.1"
 
