@@ -166,7 +166,7 @@ pub fn validate_labels(labels: &[(String, String)]) -> Result<(), Error> {
     Ok(())
 }
 
-pub(crate) fn validate_metric_name(name: &str) -> Result<(), Error> {
+pub fn validate_metric_name(name: &str) -> Result<(), Error> {
     validate_identifier(name, true)
         .then_some(())
         .ok_or_else(|| Error::InvalidMetric(format!("invalid Prometheus metric name {name:?}")))
