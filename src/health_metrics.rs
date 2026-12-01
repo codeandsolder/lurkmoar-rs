@@ -12,7 +12,7 @@ pub enum HealthMetricKind {
 
 impl HealthMetricKind {
     /// Prometheus text-format type name.
-    #[must_use]
+    #[must_use = "the returned health metadata is intended for exposition"]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Counter => "counter",
@@ -70,7 +70,7 @@ macro_rules! health_snapshot {
 
             /// Enumerate every health observation with its name, type, and units
             /// defined by the suffix and help text. No allocation or text parsing.
-            #[must_use]
+            #[must_use = "the returned health metadata is intended for exposition"]
             pub const fn metrics(&self) -> [HealthMetric; Self::METRIC_COUNT] {
                 // All supported Rust pointer widths fit in u64.
                 const { assert!(usize::BITS <= u64::BITS); }
