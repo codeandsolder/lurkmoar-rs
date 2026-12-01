@@ -77,7 +77,7 @@ valid prefix.
 `Client::health()` and `Client::health_prometheus(prefix)` expose request and
 failure counts, accepted-work reservations and rejection counts, RAM batches,
 disk bytes, oldest pending age, loss counts, replay counts, sample and byte
-counts, request latency and last successful delivery time. Replay retains
+counts, request latency and last successful delivery time. The snapshot's `metrics()` returns typed, allocation-free observations with absolute integer values, stable suffixes and help text. The text convenience API returns a result and emits HELP and TYPE metadata from the same observations. Replay retains
 original submission timestamps. Pending age covers encoded RAM and persisted
 work; reservations also include not-yet-encoded queued submissions.
 

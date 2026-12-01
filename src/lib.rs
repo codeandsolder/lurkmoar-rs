@@ -6,6 +6,7 @@
 //! delivery failure, for retries and bounded disk spill.
 
 mod admission;
+mod health_metrics;
 mod metric;
 mod spool;
 mod worker;
@@ -19,6 +20,7 @@ use tokio::sync::mpsc::{Receiver, Sender, error::TrySendError};
 
 use admission::Admission;
 
+pub use health_metrics::{HealthMetric, HealthMetricKind, HealthSnapshot};
 pub use metric::{Counter, Gauge};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -87,52 +89,6 @@ impl From<std::io::Error> for Error {
     fn from(error: std::io::Error) -> Self {
         Self::Io(error)
     }
-}
-
-/// Point-in-time observations of delivery health. Counters are process-local;
-/// concurrent updates may be reflected at slightly different instants.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HealthSnapshot {
-    /// HTTP requests attempted, including replay and retries.
-    pub attempts_total: u64,
-    /// HTTP requests that did not receive a successful acknowledgement.
-    pub failures_total: u64,
-    /// Admitted batches lost or corrupt spool frames discarded.
-    pub dropped_batches_total: u64,
-    /// Payloads rejected by admission or worker closure.
-    pub rejected_payloads_total: u64,
-    /// Admitted payloads not yet acknowledged, spooled or dropped.
-    pub outstanding_payloads: usize,
-    /// Accounted bytes reserved by those payloads (not process RSS).
-    pub outstanding_bytes: usize,
-    /// Successfully acknowledged HTTP requests.
-    pub sent_batches_total: u64,
-    /// Samples in acknowledged requests, including replay.
-    pub sent_samples_total: u64,
-    /// Compressed body bytes acknowledged by the server.
-    pub sent_compressed_bytes_total: u64,
-    /// Uncompressed sample bytes in acknowledged requests.
-    pub sent_uncompressed_bytes_total: u64,
-    /// Successfully acknowledged requests containing persisted data.
-    pub replayed_batches_total: u64,
-    /// Samples compressed by this worker for live delivery.
-    pub encoded_samples_total: u64,
-    /// Compressed bytes produced for live delivery.
-    pub encoded_compressed_bytes_total: u64,
-    /// Uncompressed bytes encoded for live delivery.
-    pub encoded_uncompressed_bytes_total: u64,
-    /// Cumulative elapsed time for successful and failed HTTP attempts.
-    pub request_duration_microseconds_total: u64,
-    /// Elapsed time of the most recently completed HTTP attempt.
-    pub last_request_duration_microseconds: u64,
-    /// Encoded batches awaiting acknowledgement in RAM.
-    pub pending_batches: usize,
-    /// Bytes of published spool files awaiting acknowledgement.
-    pub spool_bytes: u64,
-    /// Age of the oldest encoded RAM or persisted batch; zero when empty.
-    pub oldest_pending_age_seconds: u64,
-    /// Unix seconds of the most recent acknowledgement, or zero before one.
-    pub last_success_unixtime: u64,
 }
 
 #[derive(Debug, Default)]
@@ -474,73 +430,11 @@ impl Client {
     }
 
     /// Render health counters and gauges using a caller-supplied metric-name prefix.
-    #[must_use = "the returned encoded metrics must be used"]
-    pub fn health_prometheus(&self, prefix: &str) -> String {
-        let health = self.health();
-        format!(
-            concat!(
-                "{}_attempts_total {}\n",
-                "{}_failures_total {}\n",
-                "{}_dropped_batches_total {}\n",
-                "{}_rejected_payloads_total {}\n",
-                "{}_outstanding_payloads {}\n",
-                "{}_outstanding_bytes {}\n",
-                "{}_sent_batches_total {}\n",
-                "{}_sent_samples_total {}\n",
-                "{}_sent_compressed_bytes_total {}\n",
-                "{}_sent_uncompressed_bytes_total {}\n",
-                "{}_replayed_batches_total {}\n",
-                "{}_encoded_samples_total {}\n",
-                "{}_encoded_compressed_bytes_total {}\n",
-                "{}_encoded_uncompressed_bytes_total {}\n",
-                "{}_request_duration_microseconds_total {}\n",
-                "{}_last_request_duration_microseconds {}\n",
-                "{}_pending_batches {}\n",
-                "{}_spool_bytes {}\n",
-                "{}_oldest_pending_age_seconds {}\n",
-                "{}_last_success_unixtime {}\n"
-            ),
-            prefix,
-            health.attempts_total,
-            prefix,
-            health.failures_total,
-            prefix,
-            health.dropped_batches_total,
-            prefix,
-            health.rejected_payloads_total,
-            prefix,
-            health.outstanding_payloads,
-            prefix,
-            health.outstanding_bytes,
-            prefix,
-            health.sent_batches_total,
-            prefix,
-            health.sent_samples_total,
-            prefix,
-            health.sent_compressed_bytes_total,
-            prefix,
-            health.sent_uncompressed_bytes_total,
-            prefix,
-            health.replayed_batches_total,
-            prefix,
-            health.encoded_samples_total,
-            prefix,
-            health.encoded_compressed_bytes_total,
-            prefix,
-            health.encoded_uncompressed_bytes_total,
-            prefix,
-            health.request_duration_microseconds_total,
-            prefix,
-            health.last_request_duration_microseconds,
-            prefix,
-            health.pending_batches,
-            prefix,
-            health.spool_bytes,
-            prefix,
-            health.oldest_pending_age_seconds,
-            prefix,
-            health.last_success_unixtime,
-        )
+    ///
+    /// # Errors
+    /// Returns an error if the prefix is not a valid Prometheus metric identifier.
+    pub fn health_prometheus(&self, prefix: &str) -> Result<String, Error> {
+        self.health().prometheus_text(prefix)
     }
 
     /// Close all handles, drain accepted commands and persist any remaining
