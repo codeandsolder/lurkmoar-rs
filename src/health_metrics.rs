@@ -50,186 +50,67 @@ impl HealthMetric {
     }
 }
 
-/// Point-in-time observations of delivery health. Counters are process-local;
-/// concurrent updates may be reflected at slightly different instants.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct HealthSnapshot {
-    /// HTTP requests attempted, including replay and retries.
-    pub attempts_total: u64,
-    /// HTTP requests that did not receive a successful acknowledgement.
-    pub failures_total: u64,
-    /// Admitted batches lost or corrupt spool frames discarded.
-    pub dropped_batches_total: u64,
-    /// Payloads rejected by admission or worker closure.
-    pub rejected_payloads_total: u64,
-    /// Admitted payloads not yet acknowledged, spooled or dropped.
-    pub outstanding_payloads: usize,
-    /// Accounted bytes reserved by those payloads (not process RSS).
-    pub outstanding_bytes: usize,
-    /// Successfully acknowledged HTTP requests.
-    pub sent_batches_total: u64,
-    /// Samples in acknowledged requests, including replay.
-    pub sent_samples_total: u64,
-    /// Compressed body bytes acknowledged by the server.
-    pub sent_compressed_bytes_total: u64,
-    /// Uncompressed sample bytes in acknowledged requests.
-    pub sent_uncompressed_bytes_total: u64,
-    /// Successfully acknowledged requests containing persisted data.
-    pub replayed_batches_total: u64,
-    /// Samples compressed by this worker for live delivery.
-    pub encoded_samples_total: u64,
-    /// Compressed bytes produced for live delivery.
-    pub encoded_compressed_bytes_total: u64,
-    /// Uncompressed bytes encoded for live delivery.
-    pub encoded_uncompressed_bytes_total: u64,
-    /// Cumulative elapsed time for successful and failed HTTP attempts.
-    pub request_duration_microseconds_total: u64,
-    /// Elapsed time of the most recently completed HTTP attempt.
-    pub last_request_duration_microseconds: u64,
-    /// Encoded batches awaiting acknowledgement in RAM.
-    pub pending_batches: usize,
-    /// Bytes of published spool files awaiting acknowledgement.
-    pub spool_bytes: u64,
-    /// Age of the oldest encoded RAM or persisted batch; zero when empty.
-    pub oldest_pending_age_seconds: u64,
-    /// Unix seconds of the most recent acknowledgement, or zero before one.
-    pub last_success_unixtime: u64,
+// A single declaration keeps the public snapshot fields, help text, metric
+// names and semantic types synchronized as the health contract evolves.
+macro_rules! health_snapshot {
+    ($($kind:ident $field:ident: $ty:ident => $help:literal),+ $(,)?) => {
+        /// Point-in-time observations of delivery health. Counters are process-local;
+        /// concurrent updates may be reflected at slightly different instants.
+        #[derive(Debug, Clone, Default, PartialEq, Eq)]
+        pub struct HealthSnapshot {
+            $(
+                #[doc = $help]
+                pub $field: $ty,
+            )+
+        }
+
+        impl HealthSnapshot {
+            /// Number of observations in the complete health contract.
+            pub const METRIC_COUNT: usize = [$(stringify!($field)),+].len();
+
+            /// Enumerate every health observation with its name, type, and units
+            /// defined by the suffix and help text. No allocation or text parsing.
+            #[must_use]
+            pub const fn metrics(&self) -> [HealthMetric; Self::METRIC_COUNT] {
+                // All supported Rust pointer widths fit in u64.
+                const { assert!(usize::BITS <= u64::BITS); }
+                [
+                    $(HealthMetric::new(stringify!($field), $help, HealthMetricKind::$kind,
+                        // The public fields are either u64 or usize; this is
+                        // lossless for every supported target.
+                        health_snapshot!(@value self.$field, $ty)),)+
+                ]
+            }
+        }
+    };
+    (@value $value:expr, u64) => { $value };
+    (@value $value:expr, usize) => { $value as u64 };
+}
+
+health_snapshot! {
+    Counter attempts_total: u64 => "HTTP requests attempted, including replay and retries.",
+    Counter failures_total: u64 => "HTTP requests that did not receive a successful acknowledgement.",
+    Counter dropped_batches_total: u64 => "Admitted batches lost or corrupt spool frames discarded.",
+    Counter rejected_payloads_total: u64 => "Payloads rejected by admission or worker closure.",
+    Gauge outstanding_payloads: usize => "Admitted payloads not yet acknowledged, spooled or dropped.",
+    Gauge outstanding_bytes: usize => "Accounted bytes reserved by those payloads (not process RSS).",
+    Counter sent_batches_total: u64 => "Successfully acknowledged HTTP requests.",
+    Counter sent_samples_total: u64 => "Samples in acknowledged requests, including replay.",
+    Counter sent_compressed_bytes_total: u64 => "Compressed body bytes acknowledged by the server.",
+    Counter sent_uncompressed_bytes_total: u64 => "Uncompressed sample bytes in acknowledged requests.",
+    Counter replayed_batches_total: u64 => "Successfully acknowledged requests containing persisted data.",
+    Counter encoded_samples_total: u64 => "Samples compressed by this worker for live delivery.",
+    Counter encoded_compressed_bytes_total: u64 => "Compressed bytes produced for live delivery.",
+    Counter encoded_uncompressed_bytes_total: u64 => "Uncompressed bytes encoded for live delivery.",
+    Counter request_duration_microseconds_total: u64 => "Cumulative elapsed time for successful and failed HTTP attempts.",
+    Gauge last_request_duration_microseconds: u64 => "Elapsed time of the most recently completed HTTP attempt.",
+    Gauge pending_batches: usize => "Encoded batches awaiting acknowledgement in RAM.",
+    Gauge spool_bytes: u64 => "Bytes of published spool files awaiting acknowledgement.",
+    Gauge oldest_pending_age_seconds: u64 => "Age of the oldest encoded RAM or persisted batch; zero when empty.",
+    Gauge last_success_unixtime: u64 => "Unix seconds of the most recent acknowledgement, or zero before one.",
 }
 
 impl HealthSnapshot {
-    /// Enumerate every health observation with its name, type, and units
-    /// defined by the suffix and help text. No allocation or text parsing.
-    #[must_use]
-    pub const fn metrics(&self) -> [HealthMetric; 20] {
-        use HealthMetricKind::{Counter, Gauge};
-        // Every supported Rust target has pointers no wider than u64.
-        const {
-            assert!(usize::BITS <= u64::BITS);
-        }
-        [
-            HealthMetric::new(
-                "attempts_total",
-                "HTTP requests attempted, including replay and retries.",
-                Counter,
-                self.attempts_total,
-            ),
-            HealthMetric::new(
-                "failures_total",
-                "HTTP requests that did not receive a successful acknowledgement.",
-                Counter,
-                self.failures_total,
-            ),
-            HealthMetric::new(
-                "dropped_batches_total",
-                "Admitted batches lost or corrupt spool frames discarded.",
-                Counter,
-                self.dropped_batches_total,
-            ),
-            HealthMetric::new(
-                "rejected_payloads_total",
-                "Payloads rejected by admission or worker closure.",
-                Counter,
-                self.rejected_payloads_total,
-            ),
-            HealthMetric::new(
-                "outstanding_payloads",
-                "Admitted payloads not yet acknowledged, spooled or dropped.",
-                Gauge,
-                self.outstanding_payloads as u64,
-            ),
-            HealthMetric::new(
-                "outstanding_bytes",
-                "Accounted bytes reserved by those payloads (not process RSS).",
-                Gauge,
-                self.outstanding_bytes as u64,
-            ),
-            HealthMetric::new(
-                "sent_batches_total",
-                "Successfully acknowledged HTTP requests.",
-                Counter,
-                self.sent_batches_total,
-            ),
-            HealthMetric::new(
-                "sent_samples_total",
-                "Samples in acknowledged requests, including replay.",
-                Counter,
-                self.sent_samples_total,
-            ),
-            HealthMetric::new(
-                "sent_compressed_bytes_total",
-                "Compressed body bytes acknowledged by the server.",
-                Counter,
-                self.sent_compressed_bytes_total,
-            ),
-            HealthMetric::new(
-                "sent_uncompressed_bytes_total",
-                "Uncompressed sample bytes in acknowledged requests.",
-                Counter,
-                self.sent_uncompressed_bytes_total,
-            ),
-            HealthMetric::new(
-                "replayed_batches_total",
-                "Successfully acknowledged requests containing persisted data.",
-                Counter,
-                self.replayed_batches_total,
-            ),
-            HealthMetric::new(
-                "encoded_samples_total",
-                "Samples compressed by this worker for live delivery.",
-                Counter,
-                self.encoded_samples_total,
-            ),
-            HealthMetric::new(
-                "encoded_compressed_bytes_total",
-                "Compressed bytes produced for live delivery.",
-                Counter,
-                self.encoded_compressed_bytes_total,
-            ),
-            HealthMetric::new(
-                "encoded_uncompressed_bytes_total",
-                "Uncompressed bytes encoded for live delivery.",
-                Counter,
-                self.encoded_uncompressed_bytes_total,
-            ),
-            HealthMetric::new(
-                "request_duration_microseconds_total",
-                "Cumulative elapsed time for successful and failed HTTP attempts.",
-                Counter,
-                self.request_duration_microseconds_total,
-            ),
-            HealthMetric::new(
-                "last_request_duration_microseconds",
-                "Elapsed time of the most recently completed HTTP attempt.",
-                Gauge,
-                self.last_request_duration_microseconds,
-            ),
-            HealthMetric::new(
-                "pending_batches",
-                "Encoded batches awaiting acknowledgement in RAM.",
-                Gauge,
-                self.pending_batches as u64,
-            ),
-            HealthMetric::new(
-                "spool_bytes",
-                "Bytes of published spool files awaiting acknowledgement.",
-                Gauge,
-                self.spool_bytes,
-            ),
-            HealthMetric::new(
-                "oldest_pending_age_seconds",
-                "Age of the oldest encoded RAM or persisted batch; zero when empty.",
-                Gauge,
-                self.oldest_pending_age_seconds,
-            ),
-            HealthMetric::new(
-                "last_success_unixtime",
-                "Unix seconds of the most recent acknowledgement, or zero before one.",
-                Gauge,
-                self.last_success_unixtime,
-            ),
-        ]
-    }
-
     /// Encode this snapshot as standard Prometheus text with HELP and TYPE.
     ///
     /// # Errors
