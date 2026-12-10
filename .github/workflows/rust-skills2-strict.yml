@@ -14,4 +14,4 @@ permissions:
 
 jobs:
   strict-rust:
-    uses: codeandsolder/rust-skills2/.github/workflows/strict-rust.yml@fbdeb18fb4e25056d0470b48966e40a15ade344e # main
+    uses: codeandsolder/rust-skills2/.github/workflows/strict-rust.yml@f81577ce6ddefa7091fd1c4886ed6ac137af5a5e # main
