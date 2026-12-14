@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   rust:
-    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@4dd30f26ac91d538647933e388e1ac76d44b06be # main
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@366daa3cd9126c4c532ad4e43ac52eb538a96b69 # main
     with:
       runner: ubuntu-26.04
       command: |
