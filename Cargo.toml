@@ -7,6 +7,8 @@ description = "Tiny change-driven Prometheus metrics push client with bounded ou
 repository = "https://github.com/codeandsolder/lurkmoar-rs"
 
 [features]
+default = ["btls-source-build"]
+btls-source-build = ["wreq/btls-source-build"]
 static-cxx-runtime = ["wreq/static-cxx-runtime"]
 
 [dependencies]
